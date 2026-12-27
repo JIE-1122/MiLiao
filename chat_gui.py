@@ -194,7 +194,8 @@ class Chat:
         self.file_label=tk.Label(self.filebar,bg="#303338",fg=FG,anchor="w",justify="left")
         self.file_cancel=self.button(self.filebar,"取消",self.cancel_file)
         self.file_cancel.pack(side="right",padx=4)
-        self.file_accept=self.button(self.filebar,"接收并另存",self.save_file,BLUE)
+        self.file_accept=self.button(self.filebar,"另存为",self.save_file)
+        self.file_folder=self.button(self.filebar,"选择文件夹",lambda:self.save_file(folder=True),BLUE)
         self.file_label.pack(side="left",fill="x",expand=True)
         self.file_meter=tk.Canvas(main,height=3,bg="#48494b",highlightthickness=0)
         self.icon(tools,0xe81c,self.clear_history,"right")
@@ -395,17 +396,30 @@ class Chat:
         if path and c is self.current and not self.transfer:
             self.out.put(("send",None,path))
 
-    def save_file(self):
+    def save_file(self,folder=False):
         if not self.transfer or self.transfer[1]!="offer":
             return
         token,_,name,_,_=self.transfer
-        path=filedialog.asksaveasfilename(parent=self.root,title="保存接收的文件",initialfile=name,
-                                          confirmoverwrite=False)
-        if path and self.transfer and self.transfer[0]==token:
-            if Path(path).exists():
-                messagebox.showwarning("同名文件","已有同名文件，请换个文件名或保存位置。",parent=self.root)
+        # 接收方每次自己选择本机目录。取消选择时保留请求，不创建文件。
+        connection=self.current
+        if folder:
+            directory=filedialog.askdirectory(parent=self.root,title="选择接收文件夹 · "+name,mustexist=True)
+            if not directory:
                 return
-            self.out.put(("accept",token,path))
+            path=Path(directory)/name
+        else:
+            selected=filedialog.asksaveasfilename(parent=self.root,title="另存为",initialfile=name,
+                                                  confirmoverwrite=False)
+            if not selected:
+                return
+            path=Path(selected)
+        # 选择路径期间对方可能取消、断开或发来新的请求。
+        if connection is not self.current or not self.transfer or self.transfer[:2]!=(token,"offer"):
+            return
+        if path.exists():
+            messagebox.showwarning("同名文件","该位置已有同名文件，请换一个文件夹，或点击“另存为”修改文件名。",parent=self.root)
+            return
+        self.out.put(("accept",token,str(path)))
 
     def cancel_file(self):
         if self.transfer:
@@ -421,9 +435,11 @@ class Chat:
         labels={"waiting":"等待对方接收","offer":"对方发来文件","sending":"正在发送",
                 "receiving":"正在接收","checking":"等待校验"}
         if state=="offer":
-            self.file_accept.pack(side="right",before=self.file_label,padx=5)
+            self.file_accept.pack(side="right",before=self.file_label,padx=4)
+            self.file_folder.pack(side="right",before=self.file_label,padx=4)
         else:
             self.file_accept.pack_forget()
+            self.file_folder.pack_forget()
         self.file_cancel.config(text="拒绝" if state=="offer" else "取消")
         percent=int(100*offset/length) if length else 0
         desc=labels[state]+"   "+files.size_text(length)
